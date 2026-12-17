@@ -153,7 +153,7 @@ bool ray_tracing_instances_equal(
 
 
 
-void VulkanEngine::init()
+void VulkanEngine::init(bool hiddenWindow, bool loadDefaultScene)
 {
 
 	loadedEngine = this;
@@ -161,6 +161,7 @@ void VulkanEngine::init()
     SDL_Init(SDL_INIT_VIDEO);
 
     SDL_WindowFlags window_flags = (SDL_WindowFlags)(SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    if (hiddenWindow) window_flags = (SDL_WindowFlags)(window_flags | SDL_WINDOW_HIDDEN);
     _window = SDL_CreateWindow(
         "Vulkan Engine",
         SDL_WINDOWPOS_UNDEFINED,
@@ -254,11 +255,11 @@ void VulkanEngine::init()
 	assetManager.init(this);
 	scan_scene_library();
 	const std::string defaultScene = "../assets/BistroInterior_out/assets_export/BistroInterior.pfb";
-	if (std::find(sceneLibrary.begin(), sceneLibrary.end(), defaultScene) != sceneLibrary.end()) {
+	if (loadDefaultScene && std::find(sceneLibrary.begin(), sceneLibrary.end(), defaultScene) != sceneLibrary.end()) {
 	    load_scene_from_path(defaultScene);
-	} else if (!sceneLibrary.empty()) {
+	} else if (loadDefaultScene && !sceneLibrary.empty()) {
 	    load_scene_from_path(sceneLibrary.front());
-	} else {
+	} else if (loadDefaultScene) {
 	    fmt::println("Warning: no .pfb scenes found under assets or ../assets.");
 	}
 
@@ -984,27 +985,25 @@ void VulkanEngine::run()
         if (resize_requested) {
             resize_swapchain();
         }
-        // imgui new frame
-        ImGui_ImplVulkan_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
-        ImGui::NewFrame();
-
-        const auto previousScriptMode = sceneScripts.mode();
-        draw_editor_ui();
-
-        sceneScripts.update(deltaTime);
-        if (previousScriptMode != SceneScripts::Mode::Stopped && sceneScripts.mode() == SceneScripts::Mode::Stopped) {
-            taaPass.reset_history();
-        }
-
-        ImGui::Render();
-
-
-        //our draw function
-        draw();
-
-
+        draw_editor_frame(deltaTime);
     }
+}
+
+void VulkanEngine::draw_editor_frame(float deltaTime)
+{
+    stats.frametime = deltaTime * 1000.f;
+    ImGui_ImplVulkan_NewFrame();
+    ImGui_ImplSDL2_NewFrame();
+    ImGui::NewFrame();
+    const auto previousScriptMode = sceneScripts.mode();
+    draw_editor_ui();
+    // UI parameter changes reach Lua before collecting lights and TLAS data.
+    sceneScripts.update(deltaTime);
+    if (previousScriptMode != SceneScripts::Mode::Stopped && sceneScripts.mode() == SceneScripts::Mode::Stopped) {
+        taaPass.reset_history();
+    }
+    ImGui::Render();
+    draw();
 }
 
 void VulkanEngine::scan_scene_library()
@@ -1163,6 +1162,9 @@ void VulkanEngine::draw_editor_ui()
         ImGui::SameLine();
         draw_scene_browser();
         ImGui::SameLine();
+        if (ImGui::Button("Lua gallery")) open_script_gallery();
+        ImGui::SetItemTooltip("Open the interactive Lua light gallery. Edit script parameters while playing.");
+        ImGui::SameLine();
         ImGui::TextDisabled("SCALE");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.f);
@@ -1199,8 +1201,8 @@ void VulkanEngine::draw_editor_ui()
         if (ImGui::BeginChild("##InspectorContent", ImVec2(0.f, 0.f), false)) {
             switch (page) {
             case 0:
-                sceneOutliner.draw_properties(*this);
                 scriptInspector.draw_attachments(sceneScripts, sceneScripts.host().handle_for(sceneOutliner.get_selected_node()));
+                sceneOutliner.draw_properties(*this);
                 break;
             case 1:
                 if (ImGui::CollapsingHeader("Scene lights", ImGuiTreeNodeFlags_DefaultOpen)) {

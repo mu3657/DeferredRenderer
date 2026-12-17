@@ -43,7 +43,7 @@ public:
     AllocatedImage _punctualShadowDepthImage{};
     VkSampler _shadowSampler{VK_NULL_HANDLE};
     VkSampler _shadowCompareSampler{VK_NULL_HANDLE};
-    VkExtent2D _shadowExtent{4096, 4096};
+    VkExtent2D _shadowExtent{4096, 4096}; // 2x2 atlas: 4096x4096 per directional cascade
     VkExtent2D _punctualShadowExtent{4096, 4096};
     uint32_t _punctualTileResolution{512};
     size_t _punctualSceneStride{0};
@@ -58,6 +58,7 @@ public:
     float _rasterSlopeBias{1.75f};
     float _strength{1.0f};
     bool _pcssEnabled{true};
+    bool _temporalShadowSampling{true};
     float _sunAngularRadiusDegrees{0.5f};
     float _pcssMaxSearchRadius{24.f};
     float _pcssMaxFilterRadius{16.f};

@@ -118,3 +118,5 @@ venv/
 *.tmp
 *.bak
 *~
+src/scripting/README.md
+src/scripting/README.md

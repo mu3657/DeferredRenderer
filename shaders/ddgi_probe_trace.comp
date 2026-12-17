@@ -33,7 +33,7 @@ layout(std140, set = 0, binding = 1) uniform DDGIVolumeConstants {
 layout(rgba32f, set = 0, binding = 2) uniform writeonly image2DArray rayData;
 layout(set = 0, binding = 5) uniform sampler2DArray irradianceAtlas;
 layout(set = 0, binding = 6) uniform sampler2DArray distanceAtlas;
-layout(rgba32f, set = 0, binding = 8) uniform readonly image2DArray probeData;
+layout(rgba32f, set = 0, binding = 8) uniform readonly image2DArray probeData;//记录probe relocation偏移值
 layout(std430, set = 0, binding = 7) buffer DDGITraceDiagnostics {
     uint rayCount;
     uint nonZeroRadianceRays;

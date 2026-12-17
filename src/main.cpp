@@ -10,7 +10,8 @@ int main(int argc, char* argv[])
     // Automated validation must preserve assertion diagnostics without opening
     // a modal CRT dialog and stalling the remaining tests.
     if (argc == 2 && std::string(argv[1]).find("--") == 0
-        && std::string(argv[1]).find("validation") != std::string::npos) {
+        && (std::string(argv[1]).find("validation") != std::string::npos
+            || std::string(argv[1]) == "--script-showcase")) {
         _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
         _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
         _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
@@ -18,8 +19,12 @@ int main(int argc, char* argv[])
         _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     }
 #endif
-    const bool validateTAA = argc == 2 && std::string(argv[1]) == "--taa-validation";
+    const bool validateTAAHidden = argc == 2 && std::string(argv[1]) == "--taa-validation-hidden";
+    const bool validateTAA = validateTAAHidden || (argc == 2 && std::string(argv[1]) == "--taa-validation");
     const bool validateScripting = argc == 2 && std::string(argv[1]) == "--scripting-validation";
+    const bool scriptShowcase = argc == 2 && std::string(argv[1]) == "--script-showcase";
+    const bool scriptGallery = argc == 2 && std::string(argv[1]) == "--script-gallery";
+    const bool validateGallery = argc == 2 && std::string(argv[1]) == "--script-gallery-validation";
     const bool validateTAASponza = argc == 2 && std::string(argv[1]) == "--taa-sponza-validation";
     const bool validateCornell = argc == 2 && std::string(argv[1]) == "--cornell-validation";
     const bool validateClustered = argc == 2 && std::string(argv[1]) == "--clustered-validation";
@@ -47,7 +52,26 @@ int main(int argc, char* argv[])
         fmt::println("Starting TAA GPU validation");
     }
 	VulkanEngine engine;
-	engine.init();	
+	if (scriptShowcase) {
+        std::setvbuf(stdout, nullptr, _IONBF, 0);
+        engine._windowExtent = {1280, 800};
+    }
+    if (scriptGallery || validateGallery) engine._windowExtent = {1920, 1080};
+	engine.init(scriptShowcase || validateTAAHidden || validateGallery,
+        !(scriptShowcase || validateTAAHidden || scriptGallery || validateGallery));
+
+    if (validateGallery) {
+        const int result = engine.run_script_gallery_validation();
+        engine.cleanup();
+        return result;
+    }
+    if (scriptGallery) engine.open_script_gallery();
+
+    if (scriptShowcase) {
+        const int result = engine.run_script_showcase();
+        engine.cleanup();
+        return result;
+    }
 
     if (validateScripting) {
         const int result = engine.run_scripting_validation();

@@ -87,10 +87,12 @@ void ScriptInspector::draw_attachments(SceneScripts& scripts, scripting::NodeHan
 {
     if (!scripts.host().is_valid(selected)) return;
     if (!ImGui::CollapsingHeader("Scripts", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (scripts.mode() == SceneScripts::Mode::Playing) ImGui::TextDisabled("Edit parameters while playing");
     ImGui::PushID("ScriptAttachments");
     ImGui::BeginDisabled(scripts.edits_locked());
     if (ImGui::BeginCombo("Example", "Choose example script")) {
-        for (const char* name : {"move.lua", "pulse_light.lua", "rotate.lua"}) {
+        for (const char* name : {"move.lua", "pulse_light.lua", "rotate.lua",
+                "gallery_orbit_light.lua", "gallery_sculpture.lua", "gallery_occluder.lua"}) {
             if (ImGui::Selectable(name)) {
                 const auto path = (std::filesystem::path(SCRIPTING_EXAMPLES_DIR) / name).generic_string();
                 const auto size = std::min(path.size(), source_.size() - 1);

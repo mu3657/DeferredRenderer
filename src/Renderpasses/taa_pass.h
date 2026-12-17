@@ -19,7 +19,15 @@ public:
     void reset_history();
     void set_enabled(bool enabled);
     bool enabled() const { return _enabled; }
+    // Reset with history; advance only when a resolved frame is submitted.
+    uint32_t shadow_sample_phase() const { return _enabled ? _sampleIndex % 32u : 0u; }
     bool history_was_used() const { return _historyWasUsed; }
+    bool offline_capture() const { return _offlineCapture; }
+    // Deterministic frame exporters own the simulation clock. Disk/readback
+    // delays must not masquerade as a pause in the rendered scene timeline.
+    void set_offline_capture(bool enabled) {
+        if (_offlineCapture != enabled) { _offlineCapture = enabled; reset_history(); }
+    }
     const AllocatedImage& resolved_history() const { return _history[1 - _writeIndex]; }
     const AllocatedImage& motion_image() const { return _motion; }
 
@@ -53,6 +61,7 @@ private:
     int _backgroundEffect{-1}, _pbrDebugMode{-1};
     bool _enabled{true}, _valid{false}, _initializedImages{false}, _resolved{false};
     bool _historyWasUsed{false};
+    bool _offlineCapture{false};
     float _historyWeight{0.9f};
     void create_images();
     void destroy_images();

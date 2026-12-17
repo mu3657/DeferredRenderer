@@ -343,7 +343,7 @@ public:
 	static VulkanEngine& Get();
 
 	//initializes everything in the engine
-	void init();
+	void init(bool hiddenWindow = false, bool loadDefaultScene = true);
 
 	//shuts down the engine
 	void cleanup();
@@ -354,11 +354,15 @@ public:
 
 	//run main loop
 	void run();
+    void draw_editor_frame(float deltaTime);
+    void open_script_gallery(bool startPlaying = true, const std::filesystem::path& settingsScene = {});
+    int run_script_gallery_validation();
     int run_taa_validation();
     int run_taa_sponza_validation();
     int run_cornell_validation();
     int run_clustered_validation();
     int run_scripting_validation();
+    int run_script_showcase();
     int run_ddgi_validation(bool temporal = false, bool rotation = false, int responseMode = 0);
 	void immediate_submit(std::function<void(VkCommandBuffer cmd)>&& function);
 	RenderPassFrameContext make_pass_frame_context(VkCommandBuffer cmd);

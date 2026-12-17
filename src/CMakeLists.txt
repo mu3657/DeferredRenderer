@@ -6,6 +6,9 @@ add_executable (engine
   scene_scripts.cpp
   script_inspector.cpp
   scripting/tests/scene_scripting_validation.cpp
+  scripting/showcase/script_showcase.cpp
+  scripting/showcase/script_gallery.cpp
+  scripting/showcase/script_gallery_validation.cpp
   ../tests/taa_validation.cpp
   ../tests/taa_sponza_validation.cpp
   ../tests/clustered_validation.cpp
@@ -78,6 +81,8 @@ target_include_directories(engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(engine PUBLIC vma glm Vulkan::Vulkan fmt::fmt stb_image SDL2::SDL2 vkbootstrap imgui fastgltf::fastgltf lz4 assetlib json assimp renderdoc tracy entt RTXGI-VK)
 target_link_libraries(engine PRIVATE scripting)
 target_compile_definitions(engine PRIVATE SCRIPTING_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/src/scripting/examples")
+set_source_files_properties(scripting/showcase/script_gallery.cpp PROPERTIES
+  COMPILE_DEFINITIONS "SCRIPTING_SHOWCASE_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\"")
 if(MSVC)
   # Optimize only the validation harness's CPU readback/statistics loops.
   # Its Debug CRT/ABI match engine; renderer runtime checks remain enabled.

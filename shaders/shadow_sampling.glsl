@@ -35,7 +35,7 @@ layout(std140, set = 3, binding = 1) uniform ShadowDataBuffer {
     vec4 lightDir;
     vec4 params;       // receiver bias, strength, local texel size, enabled
     vec4 pcssParams;   // enabled, tan(sun half angle), search radius, filter radius
-    vec4 pcssSamples;  // blocker count, filter count, minimum filter radius, reserved
+    vec4 pcssSamples;  // blocker count, filter count, minimum filter radius, TAA shadow phase
 } shadowData;
 
 struct ShadowCascadeSelection {
@@ -75,7 +75,7 @@ vec2 shadowAtlasUV(int cascadeIndex, vec2 localUV)
     return cascadeAtlasOffset(cascadeIndex) + safeUV * 0.5;
 }
 
-// Fixed disk samples avoid frame-to-frame stochastic noise.
+// Low-discrepancy disk, rotated spatially below to break coherent tap bands.
 vec2 shadowDiskOffset(int index, int count)
 {
     if (count > 32) {
@@ -91,8 +91,28 @@ float shadowCompare(int cascadeIndex, vec2 localUV, float receiverDepth)
     return texture(shadowCompareMap, vec3(shadowAtlasUV(cascadeIndex, localUV), receiverDepth));
 }
 
+float shadowReconstructionRadius(vec2 uvDX, vec2 uvDY)
+{
+    // Singular values of the screen-to-shadow Jacobian, in texels/pixel.
+    // The smaller axis detects magnified texel stair steps even on oblique
+    // receivers. This bounded reconstruction heuristic does not add detail.
+    vec2 dx = uvDX / max(shadowData.params.z, 1e-8);
+    vec2 dy = uvDY / max(shadowData.params.z, 1e-8);
+    float a = dot(dx, dx), b = dot(dx, dy), c = dot(dy, dy);
+    float largest = 0.5 * (a + c + sqrt(max((a-c)*(a-c) + 4.0*b*b, 0.0)));
+    float area = dx.x * dy.y - dx.y * dy.x;
+    float smallest = area * area / max(largest, 1e-8);
+    float base = max(shadowData.pcssSamples.z, 0.75);
+    float limit = max(base, 3.0);
+    float magnification = 1.0 - smoothstep(0.25, 1.0, sqrt(max(smallest, 0.0)));
+    float reconstruction = mix(base, limit, magnification);
+    // Also cover a pixel footprint when minifying. Cap grazing-angle or
+    // depth-discontinuity footprints rather than allowing unbounded blur.
+    return max(reconstruction, clamp(0.5 * sqrt(max(largest, 0.0)), base, limit));
+}
+
 float shadowPCF(int cascadeIndex, vec2 localUV, float receiverDepth,
-    float radiusTexels, int sampleCount)
+    float radiusTexels, int sampleCount, vec2 depthGradient, mat2 diskRotation)
 {
     if (radiusTexels <= 0.75) {
         return shadowCompare(cascadeIndex, localUV, receiverDepth);
@@ -101,20 +121,46 @@ float shadowPCF(int cascadeIndex, vec2 localUV, float receiverDepth,
     float visibility = 0.0;
     for (int i = 0; i < MAX_PCSS_SAMPLES; ++i) {
         if (i >= sampleCount) break;
-        vec2 sampleUV = localUV + shadowDiskOffset(i, sampleCount) *
+        vec2 sampleUV = localUV + diskRotation * shadowDiskOffset(i, sampleCount) *
             radiusTexels * shadowData.params.z;
-        visibility += shadowCompare(cascadeIndex, sampleUV, receiverDepth);
+        visibility += shadowCompare(cascadeIndex, sampleUV,
+            receiverDepth + dot(depthGradient, sampleUV - localUV));
     }
     return visibility / float(sampleCount);
 }
 
-float sampleShadowCascade(int cascadeIndex, vec3 worldPos, vec3 N, vec3 L)
+float sampleShadowCascade(int cascadeIndex, vec3 worldPos, vec3 N, vec3 L,
+    vec3 worldDX, vec3 worldDY)
 {
     vec4 lightClip = shadowData.lightViewProj[cascadeIndex] * vec4(worldPos, 1.0);
     if (lightClip.w <= 0.0) return 1.0;
     vec3 lightNdc = lightClip.xyz / lightClip.w;
     vec2 localUV = lightNdc.xy * 0.5 + 0.5;
     float receiverDepth = lightNdc.z;
+    // Spatial IGN breaks coherent tap bands. Like Godot's temporal disk
+    // rotation, varying the phase gives TAA new samples to integrate.
+    // Transparency renders after TAA, so it must keep a static kernel.
+    float temporalPhase = 0.0;
+#ifdef LIGHTING_PASS
+    temporalPhase = shadowData.pcssSamples.w;
+#endif
+    float angle = 6.28318530718 * fract(52.9829189 *
+        fract(dot(floor(gl_FragCoord.xy) + vec2(temporalPhase * 5.588238),
+            vec2(0.06711056, 0.00583715))));
+    float c = cos(angle), s = sin(angle);
+    mat2 diskRotation = mat2(c, s, -s, c);
+    // Orthographic CSM: depth is affine over a planar receiver. Derivatives
+    // are evaluated before cascade selection, so split boundaries stay valid.
+    vec3 clipDX = (shadowData.lightViewProj[cascadeIndex] * vec4(worldDX, 0.0)).xyz;
+    vec3 clipDY = (shadowData.lightViewProj[cascadeIndex] * vec4(worldDY, 0.0)).xyz;
+    vec2 uvDX = clipDX.xy * 0.5;
+    vec2 uvDY = clipDY.xy * 0.5;
+    float determinant = uvDX.x * uvDY.y - uvDX.y * uvDY.x;
+    vec2 depthGradient = vec2(0.0);
+    if (abs(determinant) > 1e-12) {
+        depthGradient = vec2(uvDY.y * clipDX.z - uvDX.y * clipDY.z,
+            uvDX.x * clipDY.z - uvDY.x * clipDX.z) / determinant;
+    }
     if (any(lessThan(localUV, vec2(0.0))) ||
         any(greaterThan(localUV, vec2(1.0))) ||
         receiverDepth < 0.0 || receiverDepth > 1.0) return 1.0;
@@ -123,9 +169,13 @@ float sampleShadowCascade(int cascadeIndex, vec3 worldPos, vec3 N, vec3 L)
     float texelWorldSize = max(shadowData.cascadeTexelWorldSizes[cascadeIndex], 1e-5);
     float depthRange = max(shadowData.cascadeDepthRanges[cascadeIndex], 1e-4);
     float bias = texelWorldSize * shadowData.params.x * mix(2.0, 1.0, ndotl) / depthRange;
+    // Hardware bilinear PCF compares four depths with one reference. Cover
+    // the half-texel plane variation left inside each tap, not the whole disk.
+    bias += 0.5 * shadowData.params.z * (abs(depthGradient.x) + abs(depthGradient.y));
     float biasedDepth = min(receiverDepth + bias, 1.0);
     float visibility;
     if (shadowData.pcssParams.x > 0.5) {
+        float minimumRadius = shadowReconstructionRadius(uvDX, uvDY);
         // A blocker can be anywhere between the light's near plane and the
         // receiver. Bound the search for stable work and atlas isolation.
         float distanceFromNear = (1.0 - receiverDepth) * depthRange;
@@ -149,11 +199,12 @@ float sampleShadowCascade(int cascadeIndex, vec3 worldPos, vec3 N, vec3 L)
                 ? shadowDiskOffset(i, nearSamples)
                 : shadowDiskOffset(i - nearSamples, blockerSamples - nearSamples);
             float ringRadius = nearRing ? min(searchRadius, 4.0) : searchRadius;
-            vec2 sampleUV = localUV + diskOffset * ringRadius * shadowData.params.z;
+            vec2 sampleUV = localUV + diskRotation * diskOffset * ringRadius * shadowData.params.z;
             vec2 atlasUV = shadowAtlasUV(cascadeIndex, sampleUV);
             float sampleDepth = texture(shadowMap, atlasUV).r;
-            if (sampleDepth > receiverDepth + bias) {
-                blockerDepthSum += sampleDepth;
+            float planeOffset = dot(depthGradient, sampleUV - localUV);
+            if (sampleDepth > receiverDepth + planeOffset + bias) {
+                blockerDepthSum += sampleDepth - planeOffset;
                 ++blockerCount;
             }
         }
@@ -161,18 +212,18 @@ float sampleShadowCascade(int cascadeIndex, vec3 worldPos, vec3 N, vec3 L)
         if (blockerCount == 0) {
             // Retain a small contact test for narrow casters missed by the
             // sparse search disk.
-            visibility = shadowPCF(cascadeIndex, localUV, biasedDepth, 1.0, 8);
+            visibility = shadowPCF(cascadeIndex, localUV, biasedDepth, minimumRadius, filterSamples, depthGradient, diskRotation);
         } else {
             float blockerDistance = blockerDepthSum / float(blockerCount) - receiverDepth;
             float blockerReceiverDistance = max(blockerDistance, 0.0) * depthRange;
             float penumbraRadius = clamp(
                 blockerReceiverDistance * shadowData.pcssParams.y / texelWorldSize,
-                shadowData.pcssSamples.z, shadowData.pcssParams.w);
-            visibility = shadowPCF(cascadeIndex, localUV, biasedDepth, penumbraRadius, filterSamples);
+                minimumRadius, max(shadowData.pcssParams.w, minimumRadius));
+            visibility = shadowPCF(cascadeIndex, localUV, biasedDepth, penumbraRadius, filterSamples, depthGradient, diskRotation);
         }
     } else {
         float radius = clamp(shadowData.pcfKernelRadii[cascadeIndex], 0.0, 3.0);
-        visibility = shadowPCF(cascadeIndex, localUV, biasedDepth, max(radius, 0.75), 16);
+        visibility = shadowPCF(cascadeIndex, localUV, biasedDepth, max(radius, 0.75), 16, depthGradient, diskRotation);
     }
 
     return mix(1.0, visibility, clamp(shadowData.params.y, 0.0, 1.0));
@@ -181,14 +232,16 @@ float sampleShadowCascade(int cascadeIndex, vec3 worldPos, vec3 N, vec3 L)
 float sampleDirectionalShadow(vec3 worldPos, vec3 N, vec3 L)
 {
     if (shadowData.params.w <= 0.0) return 1.0;
+    vec3 worldDX = dFdx(worldPos);
+    vec3 worldDY = dFdy(worldPos);
     float viewDepth = -(sceneData.view * vec4(worldPos, 1.0)).z;
     ShadowCascadeSelection selection = selectShadowCascades(viewDepth);
     if (selection.primary < 0) return 1.0;
 
-    float visibility = sampleShadowCascade(selection.primary, worldPos, N, L);
+    float visibility = sampleShadowCascade(selection.primary, worldPos, N, L, worldDX, worldDY);
     if (selection.secondary >= 0) {
         visibility = mix(visibility,
-            sampleShadowCascade(selection.secondary, worldPos, N, L),
+            sampleShadowCascade(selection.secondary, worldPos, N, L, worldDX, worldDY),
             selection.blend);
     }
     return visibility;

@@ -59,6 +59,10 @@ cmake -S src/scripting -B build-scripting `
 
 ## C++ 使用
 
+完整的 Lua 灯光画廊与后台 GPU 导出见 [showcase/README.md](showcase/README.md)。
+正常编辑器顶部的 **Lua gallery** 或 `bin/engine.exe --script-gallery` 支持自动播放和 Inspector 实时调参（从 `bin` 目录运行）。
+运行 `showcase/run-background.ps1 -Wait` 可生成动画帧、功能对比图和验证报告，全程隐藏窗口。
+
 ```cpp
 #include <scripting/script_system.h>
 

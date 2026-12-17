@@ -177,7 +177,7 @@ void TAAPass::prepare_frame(RenderPassFrameContext& ctx)
         || _sceneName != _engine->activeSceneName || _cameraCutSerial != _engine->mainCamera.cutSerial
         || _backgroundEffect != _engine->currentBackgroundEffect || _pbrDebugMode != _engine->pbrDebugMode
         || different_projection(scene.proj, _previousProjection) || cameraJump
-        || (_valid && std::chrono::duration<float>(now - _lastSubmission).count() > 0.25f)) {
+        || (!_offlineCapture && _valid && std::chrono::duration<float>(now - _lastSubmission).count() > 0.25f)) {
         reset_history();
     }
     _extent = ctx.drawExtent;

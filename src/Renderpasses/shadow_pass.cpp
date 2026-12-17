@@ -668,8 +668,8 @@ void ShadowPass::execute(ShadowPassContext& ctx)
     _shadowData.pcssSamples = glm::vec4(
         static_cast<float>(std::clamp(_pcssBlockerSamples, 8, 32)),
         static_cast<float>(std::clamp(_pcssFilterSamples, 8, 64)),
-        0.75f,
-        0.f);
+        1.5f, // reconstruct contact edges too; a single bilinear tap aliases
+        _temporalShadowSampling ? static_cast<float>(engine.taaPass.shadow_sample_phase()) : 0.f);
 
     std::memcpy(shadowFrame.shadowDataBuffer.info.pMappedData, &_shadowData, sizeof(GPUShadowData));
     VK_CHECK(vmaFlushAllocation(
@@ -1069,6 +1069,9 @@ void ShadowPass::draw_debug_ui()
     ImGui::SliderFloat("Raster slope bias", &_rasterSlopeBias, 0.f, 5.f, "%.2f");
     ImGui::SliderFloat("Strength", &_strength, 0.f, 1.f, "%.2f");
     ImGui::Checkbox("PCSS", &_pcssEnabled);
+    if (ImGui::Checkbox("Temporal shadow sampling (TAA)", &_temporalShadowSampling)) {
+        _engine->taaPass.reset_history();
+    }
     if (_pcssEnabled) {
         ImGui::SliderFloat("Sun angular radius (deg)", &_sunAngularRadiusDegrees, 0.05f, 2.f, "%.2f");
         ImGui::SliderFloat("Max blocker search (texels)", &_pcssMaxSearchRadius, 1.f, 32.f, "%.0f");

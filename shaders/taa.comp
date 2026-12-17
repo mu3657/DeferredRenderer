@@ -141,6 +141,25 @@ void main()
                 }
             }
         }
+        // History color integrates coverage, but its alpha is only the last
+        // jittered depth sample. At a stationary silhouette those samples
+        // alternate between foreground and background. A nearby matching
+        // depth validates the accumulated color without resetting every cycle.
+        // Restrict this to stationary reprojection to preserve disocclusion
+        // rejection when the camera or object moves.
+        if (coverage <= 0.5 && length((previousUV - uv) * vec2(extent)) < 0.05) {
+            ivec2 centerPixel = ivec2(floor(previousUV * vec2(extent)));
+            for (int y = -1; y <= 1; ++y) {
+                for (int x = -1; x <= 1; ++x) {
+                    ivec2 p = clamp(centerPixel + ivec2(x, y), ivec2(0), extent - 1);
+                    float previousDepth = texelFetch(historyColor, p, 0).a;
+                    bool matches = depth == 0.0 ? previousDepth == 0.0
+                        : previousDepth > 0.0 && abs(previousDepth - expectedDepth)
+                            <= max(0.01, expectedDepth * taa.params.y);
+                    if (matches) coverage = 1.0;
+                }
+            }
+        }
         valid = coverage > 0.5 && colorCoverage > 0.99;
     }
 
